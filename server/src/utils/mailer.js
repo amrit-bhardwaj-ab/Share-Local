@@ -8,6 +8,13 @@
 import nodemailer from 'nodemailer';
 import { env } from '../config/env.js';
 
+export function isBrevoApiConfigured() {
+  return Boolean(
+    env.BREVO_API_KEY &&
+      !env.BREVO_API_KEY.includes('your_')
+  );
+}
+
 export function isSmtpConfigured() {
   return Boolean(
     env.SMTP_HOST &&
@@ -22,7 +29,10 @@ export function createTransporter() {
   return nodemailer.createTransport({
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
-    secure: env.SMTP_PORT === 465, // true for 465, false for 587 (STARTTLS)
+    secure: env.SMTP_PORT === 465, // true for 465, false for 587/2525 (STARTTLS)
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
     auth: {
       user: env.SMTP_USER,
       pass: env.SMTP_PASS,
@@ -30,9 +40,47 @@ export function createTransporter() {
   });
 }
 
+async function sendViaBrevoApi({ to, subject, html }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': env.BREVO_API_KEY,
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender: {
+          name: env.EMAIL_FROM_NAME,
+          email: env.EMAIL_FROM,
+        },
+        to: [{ email: to }],
+        subject,
+        htmlContent: html,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      throw new Error(`Brevo API error (${response.status}): ${errBody || response.statusText}`);
+    }
+
+    const data = await response.json().catch(() => ({}));
+    return { deliveredVia: 'brevo_api', messageId: data.messageId || null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function verifySmtpConnection() {
+  if (isBrevoApiConfigured()) {
+    return { ok: true, mode: 'brevo_api', from: env.EMAIL_FROM };
+  }
   if (!isSmtpConfigured()) {
-    return { ok: false, reason: 'SMTP environment variables are not configured' };
+    return { ok: false, reason: 'Email delivery environment variables are not configured' };
   }
   const transporter = createTransporter();
   await transporter.verify();
@@ -40,6 +88,17 @@ export async function verifySmtpConnection() {
 }
 
 async function sendTransactionalEmail({ to, subject, html, consoleLabel, otp }) {
+  if (isBrevoApiConfigured()) {
+    try {
+      return await sendViaBrevoApi({ to, subject, html });
+    } catch (err) {
+      console.error('❌ Failed to send email via Brevo HTTPS API:', err.message);
+      if (!env.isDevelopment && !isSmtpConfigured()) {
+        throw err;
+      }
+    }
+  }
+
   if (isSmtpConfigured()) {
     try {
       const transporter = createTransporter();

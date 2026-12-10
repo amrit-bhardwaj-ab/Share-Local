@@ -95,7 +95,19 @@ app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
  */
 app.use('/api/v1', generalLimiter);
 
-// ── Health Check ───────────────────────────────────────────────────────────
+// ── Root & Health Check ────────────────────────────────────────────────────
+
+app.get('/', (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'ShareLocal API is running',
+    environment: env.NODE_ENV,
+    endpoints: {
+      health: '/health',
+      status: '/api/v1/status',
+    },
+  });
+});
 
 /**
  * GET /health

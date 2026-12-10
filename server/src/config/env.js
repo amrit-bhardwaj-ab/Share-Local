@@ -64,6 +64,7 @@ export const env = {
 
   GEMINI_API_KEY: getEnv('GEMINI_API_KEY', false),
 
+  BREVO_API_KEY: getEnv('BREVO_API_KEY', false),
   SMTP_HOST: getEnv('SMTP_HOST', false),
   SMTP_PORT: parseInt(getEnv('SMTP_PORT', false) || '587', 10),
   SMTP_USER: getEnv('SMTP_USER', false),

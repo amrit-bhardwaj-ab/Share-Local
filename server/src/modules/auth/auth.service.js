@@ -96,12 +96,23 @@ export class AuthService {
 
     await user.save();
 
-    // Send 6-digit OTP email (or log clearly to server console if SMTP is not set up yet)
-    const mailResult = await sendVerificationOtpEmail({
-      to: user.email,
-      name: user.name,
-      otp,
-    });
+    // Send 6-digit OTP email; roll back user if email transport fails so retry isn't blocked by 409
+    let mailResult;
+    try {
+      mailResult = await sendVerificationOtpEmail({
+        to: user.email,
+        name: user.name,
+        otp,
+      });
+    } catch (err) {
+      await User.findByIdAndDelete(user._id).catch(() => {});
+      throw new ApiError(
+        502,
+        'Could not send verification email right now. Please try again in a moment.',
+        [],
+        'EMAIL_DELIVERY_FAILED'
+      );
+    }
 
     // Generate tokens so user can reach the /verify-email screen cleanly
     const accessToken = generateAccessToken(user._id, user.role);

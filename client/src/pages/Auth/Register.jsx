@@ -186,6 +186,7 @@ export default function Register() {
       setErrorMessage(
         err.response?.data?.message || 'Registration failed. Please check all fields and try again.'
       );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setIsSubmitting(false);
     }
